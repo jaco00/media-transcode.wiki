@@ -51,8 +51,140 @@ NGINX_EXTERNAL_PORT=443
 # The physical IP of your ARM NAS
 BASE_SERVICE_IP=192.168.31.2
 ```
+### 1.2 Immich Config （Docker-Compose.yml)
+```
+#
+# WARNING: To install Immich, follow our guide: https://docs.immich.app/install/docker-compose
+#
+# Make sure to use the docker-compose.yml of the current release:
+#
+# https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml
+#
+# The compose file on main may not be compatible with the latest release.
 
-### 1.2 Resource Benchmarks (2GB RAM Device)
+name: immich
+
+services:
+  nginx:
+    image: nginx:1.29.4-alpine 
+    ports:
+      - "${NGINX_BIND_IP}:${NGINX_EXTERNAL_PORT}:443" 
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro 
+      - ./server.crt:/etc/nginx/keys/server.crt:ro 
+      - ./server.key:/etc/nginx/keys/server.key:ro  
+      - ./ca.crt:/etc/nginx/keys/ca.crt:ro 
+    depends_on:
+      - immich-server
+    restart: always
+    healthcheck:
+      disable: false
+    mem_limit: 80m
+
+  immich-server:
+    container_name: immich_server
+    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-release}
+    # extends:
+    #   file: hwaccel.transcoding.yml
+    #   service: cpu # set to one of [nvenc, quicksync, rkmpp, vaapi, vaapi-wsl] for accelerated transcoding
+    volumes:
+      # Do not edit the next line. If you want to change the media storage location on your system, edit the value of UPLOAD_LOCATION in the .env file
+      - ${UPLOAD_LOCATION}:/data
+      - /data/photo/05.photo:/mnt/media/photo
+
+    env_file:
+      - .env
+
+    environment:
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_DATABASE_NAME: immich
+      IMMICH_WORKERS_INCLUDE: api
+    # ports:
+    #  - '2283:2283'
+    depends_on:
+      - redis
+      - database
+    mem_limit: 900m
+    restart: always
+    healthcheck:
+      disable: false
+
+  redis:
+    container_name: immich_redis
+    image: docker.io/valkey/valkey:9@sha256:546304417feac0874c3dd576e0952c6bb8f06bb4093ea0c9ca303c73cf458f63
+    command: ["redis-server", "--ignore-warnings", "ARM64-COW-BUG"]
+    healthcheck:
+      test: redis-cli ping || exit 1
+    mem_limit: 50m
+    ports:
+      - "6379:6379" 
+    restart: always
+
+  database:
+    container_name: immich_postgres
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    ports:
+       - "5432:5432" 
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_DB: ${DB_DATABASE_NAME}
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+      # Uncomment the DB_STORAGE_TYPE: 'HDD' var if your database isn't stored on SSDs
+      # DB_STORAGE_TYPE: 'HDD'
+    volumes:
+      # Do not edit the next line. If you want to change the database storage location on your system, edit the value of DB_DATA_LOCATION in the .env file
+      - ${DB_DATA_LOCATION}:/var/lib/postgresql/data
+    shm_size: 128mb
+    restart: always
+    mem_limit: 850m
+    healthcheck:
+       disable: false
+```
+### 1.3 Ngnix Config
+```
+events {
+    worker_connections  256;    
+}
+
+http {
+    server {
+        listen 443 ssl http2;
+        server_name photo.jack.home;
+
+        ssl_certificate /etc/nginx/keys/server.crt;
+        ssl_certificate_key /etc/nginx/keys/server.key;
+        ssl_client_certificate /etc/nginx/keys/ca.crt;
+        # ssl_verify_client on;
+
+        client_max_body_size 50000M;
+
+        # Set headers
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # enable websockets
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        "upgrade";
+        proxy_redirect off;
+
+        # set timeout
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        send_timeout 600s;
+
+        location / {
+            proxy_pass http://immich-server:2283;
+        }
+    }
+}
+
+```
+### 1.4 Resource Benchmarks (2GB RAM Device)
 
 Actual resource footprint on an ARM NAS with this optimized setup:
 
@@ -79,7 +211,7 @@ services:
     image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-release}
     volumes:
       - ${UPLOAD_LOCATION}:/data
-      - /mnt/win/05.photo:/mnt/media/photo # Local path for faster scanning
+      - /your photo path:/mnt/media/photo # Local path for faster scanning
     env_file:
       - .env
     environment:
