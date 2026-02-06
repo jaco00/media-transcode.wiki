@@ -71,8 +71,8 @@ services:
       - "${NGINX_BIND_IP}:${NGINX_EXTERNAL_PORT}:443" 
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro 
-      - ./server.crt:/etc/nginx/keys/server.crt:ro 
-      - ./server.key:/etc/nginx/keys/server.key:ro  
+      - ./server.crt:/etc/nginx/keys/server.crt:ro  # Mount the SSL certificate file (needed only if using HTTPS)
+      - ./server.key:/etc/nginx/keys/server.key:ro  # Mount the SSL private key file (needed only if using HTTPS)
       - ./ca.crt:/etc/nginx/keys/ca.crt:ro 
     depends_on:
       - immich-server
@@ -153,10 +153,10 @@ http {
         listen 443 ssl http2;
         server_name photo.jack.home;
 
-        ssl_certificate /etc/nginx/keys/server.crt;
-        ssl_certificate_key /etc/nginx/keys/server.key;
-        ssl_client_certificate /etc/nginx/keys/ca.crt;
-        # ssl_verify_client on;
+        ssl_certificate /etc/nginx/keys/server.crt;  # Path to the SSL certificate (keep this line for HTTPS)
+        ssl_certificate_key /etc/nginx/keys/server.key;  # Path to the SSL certificate key (keep this line for HTTPS)
+        # ssl_client_certificate /etc/nginx/keys/ca.crt;  # only needed if enabling client-side SSL certificate verification
+        # ssl_verify_client on;                           # only needed if enabling client-side SSL certificate verification
 
         client_max_body_size 50000M;
 
